@@ -1,4 +1,4 @@
 ## What's Changed
 
-### ✨ New Features
-- Tool change prompts now show a clear heading followed by one line per step, so each action in a tool change is easier to read and follow in the new step list layout
+### Improvements
+- After an update, the plugin's settings take effect by themselves. You no longer need to open its settings and press Save.
