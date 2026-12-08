@@ -45,6 +45,8 @@ Install this plugin in ncSender through the Plugins interface.
 - Clear instructions with Abort/Continue options
 - Spindle-at-speed verification option
 - Configurable ATC start delay
+- Optional length check before unload: re-measures the outgoing tool and stops
+  if it moved (bit slipped in the collet, or lost Z steps)
 
 ### Supported Commands
 
@@ -82,6 +84,10 @@ Install this plugin in ncSender through the Plugins interface.
 - **Seek Distance** - Probe travel distance (mm)
 - **Seek Feedrate** - Probe feed rate (mm/min)
 - **Tool Sensor** - Probe/TLS or Aux port selection
+- **Check Tool Length Before Unload** - Off by default. Before the tool goes
+  back, it touches the tool setter again and is compared with the offset in
+  use. Past the **Tolerance** (default 0.1 mm), the change stops with the tool
+  still in the spindle, and the terminal shows how much it moved. grblHAL only.
 
 ### Auto Detect
 Finds the IR release point and fills in Z, Zone 1 and Zone 2. The search depends

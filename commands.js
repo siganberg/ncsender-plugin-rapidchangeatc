@@ -333,6 +333,8 @@ const buildInitialConfig = (raw = {}) => {
 
     seekDistance: toFiniteNumber(raw.seekDistance, 50),
     seekFeedrate: toFiniteNumber(raw.seekFeedrate, 500),
+    checkLengthBeforeUnload: raw.checkLengthBeforeUnload === true,
+    lengthCheckTolerance: Math.min(Math.max(toFiniteNumber(raw.lengthCheckTolerance, 0.1), 0.01), 5),
     toolSensor: raw.toolSensor ?? 'Probe/TLS',
 
     probeLoadGcode: raw.probeLoadGcode ?? '',
@@ -512,6 +514,29 @@ function zeroKeepPlan(context, currentTool) {
 }
 
 function createToolLengthSetRoutine(settings, toolOffsets = { x: 0, y: 0, z: 0 }, options = {}) {
+  const mode = options.mode || 'normal';
+  const applyOffset = mode === 'reference'
+    ? `(Remember the touch height of the tool that set Z0)
+    #<_nc_ref_tlo> = #<_nc_last_tlo>`
+    : `G43.1 Z[#<_nc_last_tlo>]
+    (Notify ncSender that toolLengthSet is now set)
+    $#=_tool_offset${mode === 'keepSelf' ? `
+    (Keep the Z0 that was set before this reference)
+    G10 L2 P[#5220] Z[#<_cur_wcs_z_ofs> - #<_nc_last_tlo>]` : ''}${mode === 'keepRef' ? `
+    (Keep the Z0 that was set with the previous tool)
+    G10 L2 P[#5220] Z[#<_cur_wcs_z_ofs> - #<_nc_ref_tlo>]` : ''}`;
+
+  const gcode = `
+    ${tlsProbe(settings, toolOffsets)}
+    #<_nc_last_tlo> = [#5063 + #<_cur_wcs_z_ofs>]
+    ${applyOffset}
+  `.trim();
+  return gcode.split('\n');
+}
+
+// The probe moves of a TLS, up to the point where the touch height is known:
+// machine Z of the touch = #5063 + #<_cur_wcs_z_ofs>, measured with no offset.
+function tlsProbe(settings, toolOffsets = { x: 0, y: 0, z: 0 }) {
   const tlsX = settings.toolSetter.x + (toolOffsets.x || 0);
   const tlsY = settings.toolSetter.y + (toolOffsets.y || 0);
   const tlsZ = toolOffsets.z || 0;
@@ -540,21 +565,7 @@ function createToolLengthSetRoutine(settings, toolOffsets = { x: 0, y: 0, z: 0 }
     : approachDelta > 0
       ? `G91 G0 Z${approachDelta.toFixed(3)}\n    G90`
       : '';
-
-  const mode = options.mode || 'normal';
-  const applyOffset = mode === 'reference'
-    ? `(Remember the touch height of the tool that set Z0)
-    #<_nc_ref_tlo> = #<_nc_last_tlo>`
-    : `G43.1 Z[#<_nc_last_tlo>]
-    (Notify ncSender that toolLengthSet is now set)
-    $#=_tool_offset${mode === 'keepSelf' ? `
-    (Keep the Z0 that was set before this reference)
-    G10 L2 P[#5220] Z[#<_cur_wcs_z_ofs> - #<_nc_last_tlo>]` : ''}${mode === 'keepRef' ? `
-    (Keep the Z0 that was set with the previous tool)
-    G10 L2 P[#5220] Z[#<_cur_wcs_z_ofs> - #<_nc_ref_tlo>]` : ''}`;
-
-  const gcode = `
-    G53 G0 Z${settings.zSafe}
+  return `G53 G0 Z${settings.zSafe}
     G53 G0 X${tlsX} Y${tlsY}
     ${approach}
     ${preTls}
@@ -566,11 +577,39 @@ function createToolLengthSetRoutine(settings, toolOffsets = { x: 0, y: 0, z: 0 }
     G90
     ${postTls}
     #<_ofs_idx> = [#5220 * 20 + 5203]
-    #<_cur_wcs_z_ofs> = #[#<_ofs_idx>]
-    #<_nc_last_tlo> = [#5063 + #<_cur_wcs_z_ofs>]
-    ${applyOffset}
+    #<_cur_wcs_z_ofs> = #[#<_ofs_idx>]`;
+}
+
+// === Checking the tool's length before it goes back ===
+//
+// The outgoing tool is measured again and compared with the offset in use
+// (#5403, the active G43.1 Z, set by the TLS when the tool was loaded). A
+// different touch height means the bit slipped in the collet, or Z lost steps
+// on an open loop machine, and what that tool cut is likely off. The change
+// stops at an M0 with the tool still in the spindle and the part untouched;
+// the terminal shows by how much. Continue unloads and carries on, Abort stops.
+//
+// No offset in use (#5403 is 0) means nothing to compare with, so it is
+// skipped. The offset is put back after the probe, so an Abort leaves the
+// machine as it was.
+function createLengthCheckRoutine(settings, toolOffsets, toolId) {
+  const tol = settings.lengthCheckTolerance;
+  return `
+    (Check the length of T${toolId} before it goes back)
+    #<_nc_len_ref> = #5403
+    o320 IF [#<_nc_len_ref> NE 0]
+      ${tlsProbe(settings, toolOffsets)}
+      #<_nc_len_drift> = [#5063 + #<_cur_wcs_z_ofs> - #<_nc_len_ref>]
+      G43.1 Z[#<_nc_len_ref>]
+      G53 G0 Z${settings.zSafe}
+      o321 IF [ABS[#<_nc_len_drift>] GT ${tol}]
+        (PRINT, T${toolId} length changed #<_nc_len_drift> mm)
+        G4 P0
+        (MSG, PLUGIN_RAPIDCHANGEATC:LENGTH_CHANGED_${toolId})
+        M0
+      o321 ENDIF
+    o320 ENDIF
   `.trim();
-  return gcode.split('\n');
 }
 
 // A user's Pre/Post Tool Change g-code deliberately runs in the PROGRAM's
@@ -859,6 +898,16 @@ function buildToolChangeProgram(settings, currentTool, toolNumber, toolOffsets =
 
   const atcStartDelaySection = settings.atcStartDelay > 0 ? `G4 P${settings.atcStartDelay}` : '';
 
+  // Off with a pending Z0: that step has just measured the tool and applied
+  // the offset, so there is nothing older to compare with. The probe is not
+  // a cutting tool. #5403 and PRINT are grblHAL's, and FluidNC is the
+  // controller that reports no override control.
+  const lengthCheckSection = settings.checkLengthBeforeUnload
+    && ovr && !keepZero
+    && currentTool !== 0 && currentTool !== PROBE_TOOL_NUMBER
+    ? createLengthCheckRoutine(settings, options.currentOffsets || { x: 0, y: 0, z: 0 }, idOf(currentTool))
+    : '';
+
   // The outgoing and incoming tools can live in different magazines, each with
   // its own engagement height, zones and model — so each half of the change is
   // built against the magazine that owns its slot.
@@ -892,6 +941,7 @@ function buildToolChangeProgram(settings, currentTool, toolNumber, toolOffsets =
     M5
     ${atcStartDelaySection}
     ${zeroKeepSection}
+    ${lengthCheckSection}
     ${unloadSection}
     ${loadSection}
     G53 G0 Z${settings.zSafe}
