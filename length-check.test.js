@@ -53,9 +53,10 @@ t('skipped when Z0 is being kept (that step just measured the tool)', () => {
   const lines = run('M6 T2', { ...base, toolLengthSet: false, zeroSetWithoutTlr: true, zeroTool: 1 }, cfg);
   assert.equal(at(lines, /_nc_len_/), -1);
 });
-t('skipped on FluidNC (no override control)', () => {
+t('runs on FluidNC too (no override control)', () => {
   const lines = run('M6 T2', base, cfg, { controller: { overrideControl: false } });
-  assert.equal(at(lines, /_nc_len_/), -1);
+  assert(at(lines, /#<_nc_len_ref> = #5403/) >= 0);
+  assert.equal(at(lines, /M51/), -1);
 });
 t('hand-loaded tools are checked too', () => {
   const lines = run('M6 T2', { ...base, tool: 12 }, cfg);

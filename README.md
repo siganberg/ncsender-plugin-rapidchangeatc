@@ -87,7 +87,7 @@ Install this plugin in ncSender through the Plugins interface.
 - **Extra Length Check** - Off by default. Before the tool goes
   back, it touches the tool setter again and is compared with the offset in
   use. Past the **Tolerance** (default 0.1 mm), the change stops with the tool
-  still in the spindle, and the terminal shows how much it moved. grblHAL only.
+  still in the spindle, and the terminal shows how much it moved.
 
 ### Auto Detect
 Finds the IR release point and fills in Z, Zone 1 and Zone 2. The search depends

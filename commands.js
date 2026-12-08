@@ -900,10 +900,10 @@ function buildToolChangeProgram(settings, currentTool, toolNumber, toolOffsets =
 
   // Off with a pending Z0: that step has just measured the tool and applied
   // the offset, so there is nothing older to compare with. The probe is not
-  // a cutting tool. #5403 and PRINT are grblHAL's, and FluidNC is the
-  // controller that reports no override control.
+  // a cutting tool. grblHAL and FluidNC both read the active offset as
+  // #5403 and run PRINT.
   const lengthCheckSection = settings.checkLengthBeforeUnload
-    && ovr && !keepZero
+    && !keepZero
     && currentTool !== 0 && currentTool !== PROBE_TOOL_NUMBER
     ? createLengthCheckRoutine(settings, options.currentOffsets || { x: 0, y: 0, z: 0 }, idOf(currentTool))
     : '';
