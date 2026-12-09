@@ -308,6 +308,43 @@
     gap: var(--gap-lg);
     padding: 15px 20px 20px;
   }
+  /* A scrollbar that never hides. macOS overlay scrollbars vanish until
+     you scroll, so a panel whose last card ends at the footer looks like it
+     fits, and the options below it go unseen. */
+  .rc-panel::-webkit-scrollbar {
+    width: 12px;
+  }
+  .rc-panel::-webkit-scrollbar-track {
+    background: color-mix(in srgb, var(--color-text-primary) 6%, transparent);
+  }
+  .rc-panel::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--color-text-primary) 32%, transparent);
+    border: 3px solid transparent;
+    border-radius: 6px;
+    background-clip: padding-box;
+  }
+  .rc-panel::-webkit-scrollbar-thumb:hover {
+    background-color: color-mix(in srgb, var(--color-text-primary) 50%, transparent);
+  }
+  /* Fade the last lines into the footer while there is more below. */
+  .rc-panel-footer {
+    position: relative;
+  }
+  .rc-panel-footer::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 12px;
+    bottom: 100%;
+    height: 48px;
+    background: linear-gradient(to bottom, transparent, var(--color-surface));
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+  .rc-content.rc-more-below .rc-panel-footer::before {
+    opacity: 1;
+  }
 
   /* Cards mirror Settings' .settings-section */
   .rc-card {
@@ -1548,6 +1585,31 @@
           <p class="rc-card-help" style="margin-top: 8px;">Absolute machine Z where the seek begins after the XY move to the tool setter. Keep it clear of the tallest tool in the magazine.</p>
 
         </div>
+
+        <div class="rc-card">
+          <h3 class="rc-card-title">Extra Length Check</h3>
+          <div class="rc-option">
+            <div class="rc-field-inline">
+              <label for="rc-check-length">Check Before Unload</label>
+              <label class="rc-toggle">
+                <input type="checkbox" id="rc-check-length">
+                <span class="rc-toggle-slider"></span>
+              </label>
+            </div>
+            <div class="rc-field-inline" id="rc-length-tolerance-row">
+              <label id="rc-label-length-tolerance" for="rc-length-tolerance">Tolerance (mm)</label>
+              <input type="number" class="rc-input" id="rc-length-tolerance" value="0.1" min="0.01" max="5" step="0.01">
+            </div>
+            <p class="rc-field-note">
+              Before a tool goes back to the magazine, it is measured on the tool setter again and
+              compared with the length measured when it was loaded. If they differ by more than the
+              tolerance, the bit may have slipped in the collet or Z may have lost steps, and what
+              that tool cut may be off. The tool change stops with the tool still in the spindle,
+              and the terminal shows how much it changed. Continue unloads it and carries on;
+              Abort stops the job. Adds one probe to every tool change.
+            </p>
+          </div>
+        </div>
       </div>
 
       <footer class="rc-panel-footer">
@@ -1818,7 +1880,10 @@
           vertical: 'auto',
           horizontal: 'hidden',
           useShadows: false,
-          verticalScrollbarSize: 6
+          verticalScrollbarSize: 6,
+          // Pass the wheel on to the page once the editor can't scroll, so
+          // the panel still scrolls with the pointer over an editor.
+          alwaysConsumeMouseWheel: false
         }
       };
 
@@ -1901,6 +1966,21 @@
     var navButtons = Array.prototype.slice.call(document.querySelectorAll('.rc-nav-btn'));
     var views = Array.prototype.slice.call(document.querySelectorAll('.rc-content'));
 
+    var updateMoreBelow = function(panel) {
+      var view = panel.closest('.rc-content');
+      if (!view) return;
+      var more = panel.scrollHeight - panel.scrollTop - panel.clientHeight > 4;
+      view.classList.toggle('rc-more-below', more);
+    };
+    Array.prototype.forEach.call(document.querySelectorAll('.rc-panel'), function(panel) {
+      panel.addEventListener('scroll', function() { updateMoreBelow(panel); }, { passive: true });
+      if (typeof ResizeObserver === 'function') {
+        var ro = new ResizeObserver(function() { updateMoreBelow(panel); });
+        ro.observe(panel);
+        Array.prototype.forEach.call(panel.children, function(child) { ro.observe(child); });
+      }
+    });
+
     navButtons.forEach(function(btn) {
       btn.addEventListener('click', function() {
         var target = btn.getAttribute('data-nav');
@@ -1963,7 +2043,7 @@
       'rc-slot-distance', 'rc-keepout-padding', 'rc-slot1-x', 'rc-slot1-y', 'rc-zengagement',
       'rc-zone1', 'rc-zone2', 'rc-z-retreat',
       'rc-toolsetter-x', 'rc-toolsetter-y', 'rc-z-probe-start',
-      'rc-seek-distance', 'rc-seek-feedrate',
+      'rc-seek-distance', 'rc-seek-feedrate', 'rc-length-tolerance',
       'rc-manualtool-x', 'rc-manualtool-y'
     ];
     var applyUnitInputConstraints = function() {
@@ -2498,6 +2578,16 @@
         seekFeedrateInput.value = formatCoordinate(initialConfig.seekFeedrate ?? 500);
       }
 
+      var checkLengthCheck = getInput('rc-check-length');
+      if (checkLengthCheck) {
+        checkLengthCheck.checked = initialConfig.checkLengthBeforeUnload === true;
+      }
+
+      var lengthToleranceInput = getInput('rc-length-tolerance');
+      if (lengthToleranceInput) {
+        lengthToleranceInput.value = formatCoordinate(initialConfig.lengthCheckTolerance ?? 0.1);
+      }
+
       var toolSensorInput = getInput('rc-tool-sensor');
       if (toolSensorInput) {
         var toolSensorValue = initialConfig.toolSensor ?? 'Probe/TLS';
@@ -2633,6 +2723,12 @@
         document.body.appendChild(overlay);
         setTimeout(function() { fixBtn.focus(); }, 0);
       });
+    };
+
+    var updateLengthCheckState = function() {
+      var check = getInput('rc-check-length');
+      var tolerance = getInput('rc-length-tolerance');
+      if (check && tolerance) tolerance.disabled = !check.checked;
     };
 
     var updateProbeGcodeState = function() {
@@ -2827,6 +2923,9 @@
       var zProbeStartInput = getInput('rc-z-probe-start');
       var seekDistanceInput = getInput('rc-seek-distance');
       var seekFeedrateInput = getInput('rc-seek-feedrate');
+      var checkLengthCheck = getInput('rc-check-length');
+      var lengthToleranceInput = getInput('rc-length-tolerance');
+      var lengthTolerance = lengthToleranceInput ? toMetric(getParseFloat(lengthToleranceInput.value)) : 0.1;
       var toolSensorInput = getInput('rc-tool-sensor');
       var keepoutPaddingInput = getInput('rc-keepout-padding');
       var keepoutPadding = keepoutPaddingInput ? toMetric(getParseFloat(keepoutPaddingInput.value)) : 60;
@@ -2860,6 +2959,8 @@
         zProbeStart: zProbeStartInput ? toMetric(getParseFloat(zProbeStartInput.value)) : -20,
         seekDistance: seekDistanceInput ? toMetric(getParseFloat(seekDistanceInput.value)) : 50,
         seekFeedrate: seekFeedrateInput ? toMetric(getParseFloat(seekFeedrateInput.value)) : 500,
+        checkLengthBeforeUnload: checkLengthCheck ? checkLengthCheck.checked : false,
+        lengthCheckTolerance: Number.isFinite(lengthTolerance) && lengthTolerance > 0 ? lengthTolerance : 0.1,
         toolSensor: toolSensorInput ? toolSensorInput.value : '_toolsetter_state',
         probeLoadGcode: probeLoadEditor ? probeLoadEditor.getValue() : '',
         probeUnloadGcode: probeUnloadEditor ? probeUnloadEditor.getValue() : '',
@@ -3434,6 +3535,7 @@
     };
 
     updateProbeGcodeState();
+    updateLengthCheckState();
     fetchFirmwareMinRpm();
     fetch(BASE_URL + '/api/settings')
       .then(function(r) { return r.ok ? r.json() : {}; })
@@ -3458,7 +3560,8 @@
           'rc-label-keepout-padding': 'Safety Margin (' + u + ')',
           'rc-label-z-probe-start': 'Starting Z-Probe (' + u + ')',
           'rc-label-seek-distance': 'Seek Distance (' + u + ')',
-          'rc-label-seek-feedrate': 'Seek Feedrate (' + f + ')'
+          'rc-label-seek-feedrate': 'Seek Feedrate (' + f + ')',
+          'rc-label-length-tolerance': 'Tolerance (' + u + ')'
         };
         for (var id in labelMap) {
           var el = document.getElementById(id);
@@ -3511,6 +3614,11 @@
           autoDetectTooltip.classList.remove('show');
         }
       });
+    }
+
+    var checkLengthToggle = getInput('rc-check-length');
+    if (checkLengthToggle) {
+      checkLengthToggle.addEventListener('change', updateLengthCheckState);
     }
 
     var addProbeCheck = getInput('rc-add-probe');

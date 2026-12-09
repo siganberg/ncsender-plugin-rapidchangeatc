@@ -54,6 +54,12 @@
       "message": "Please install {toolNumber} securely, then click <em>\"Continue\"</em> to proceed or <em>\"Abort\"</em> to cancel.",
       "continueLabel": "Continue",
       "continueTask": "Install {toolNumber} securely, then continue."
+    },
+    "LENGTH_CHANGED": {
+      "title": "Tool Length Changed",
+      "heading": "The tool measured differently than when it was loaded",
+      "message": "{toolNumber} touched the tool setter at a different height than when it was loaded (the terminal shows by how much). The bit may have slipped in the collet, or Z may have lost steps, so the cuts made with it may be off. Check the part, then click <em>\"Continue\"</em> to unload the tool and carry on, or <em>\"Abort\"</em> to stop with the tool still in the spindle.",
+      "continueLabel": "Continue"
     }
   }
 }
