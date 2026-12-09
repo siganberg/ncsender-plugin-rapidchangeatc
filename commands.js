@@ -594,20 +594,27 @@ function tlsProbe(settings, toolOffsets = { x: 0, y: 0, z: 0 }) {
 // machine as it was.
 function createLengthCheckRoutine(settings, toolOffsets, toolId) {
   const tol = settings.lengthCheckTolerance;
+  // Every check prints one line, so the terminal's scrollback keeps the
+  // expected and measured touch heights (machine Z, mm) and the difference.
   return `
     (Check the length of T${toolId} before it goes back)
-    #<_nc_len_ref> = #5403
-    o320 IF [#<_nc_len_ref> NE 0]
+    #<_nc_lc_ref> = #5403
+    o320 IF [#<_nc_lc_ref> NE 0]
       ${tlsProbe(settings, toolOffsets)}
-      #<_nc_len_drift> = [#5063 + #<_cur_wcs_z_ofs> - #<_nc_len_ref>]
-      G43.1 Z[#<_nc_len_ref>]
+      #<_nc_lc_got> = [#5063 + #<_cur_wcs_z_ofs>]
+      #<_nc_lc_dif> = [#<_nc_lc_got> - #<_nc_lc_ref>]
+      G43.1 Z[#<_nc_lc_ref>]
       G53 G0 Z${settings.zSafe}
-      o321 IF [ABS[#<_nc_len_drift>] GT ${tol}]
-        (PRINT, T${toolId} length changed #<_nc_len_drift> mm)
+      (PRINT, T${toolId} expected #<_nc_lc_ref> measured #<_nc_lc_got>)
+      (PRINT, T${toolId} difference #<_nc_lc_dif> mm, tolerance ${tol})
+      o321 IF [ABS[#<_nc_lc_dif>] GT ${tol}]
+        (PRINT, T${toolId} length check: over tolerance)
         G4 P0
         (MSG, PLUGIN_RAPIDCHANGEATC:LENGTH_CHANGED_${toolId})
         M0
       o321 ENDIF
+    o320 ELSE
+      (PRINT, T${toolId} length check skipped: no tool offset in use)
     o320 ENDIF
   `.trim();
 }
