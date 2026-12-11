@@ -723,9 +723,35 @@ function createToolLoad(settings, tool) {
   `.trim();
 }
 
-function buildUnloadTool(settings, currentTool, sourcePos) {
+// A tool the operator takes out (leaving) or puts in (arriving) by hand: one
+// that lives outside the magazine, or the probe when it has no routine of its
+// own for that direction.
+function isHandTool(settings, tool, leaving) {
+  if (tool === 0) return false;
+  if (tool === PROBE_TOOL_NUMBER) {
+    return !(leaving ? settings.probeUnloadGcode : settings.probeLoadGcode)?.trim();
+  }
+  return tool > settings.pockets;
+}
+
+// The one prompt for two hand tools. The probe has its own wording.
+function swapCode(from, to) {
+  const kind = from === PROBE_TOOL_NUMBER ? 'MANUAL_SWAP_FROM_PROBE'
+    : to === PROBE_TOOL_NUMBER ? 'MANUAL_SWAP_TO_PROBE' : 'MANUAL_SWAP_TOOL';
+  return `PLUGIN_RAPIDCHANGEATC:${kind}_${idOf(from)}_TO_${idOf(to)}`;
+}
+
+// swap: the outgoing and the incoming tool are both changed by hand, so the
+// operator gets one prompt for the two (see buildLoadTool) instead of an
+// unload prompt followed by a load prompt. The tool number is left as it is
+// until that prompt is answered.
+function buildUnloadTool(settings, currentTool, sourcePos, swap = false) {
   if (currentTool === 0) {
     return '';
+  }
+
+  if (swap) {
+    return `G53 G0 Z${settings.zSafe}`;
   }
 
   if (currentTool === PROBE_TOOL_NUMBER) {
@@ -780,7 +806,7 @@ function buildUnloadTool(settings, currentTool, sourcePos) {
   }
 }
 
-function buildLoadTool(settings, toolNumber, targetPos, tlsRoutine) {
+function buildLoadTool(settings, toolNumber, targetPos, tlsRoutine, swapFrom = 0) {
   if (toolNumber === 0) {
     return '';
   }
@@ -798,7 +824,9 @@ function buildLoadTool(settings, toolNumber, targetPos, tlsRoutine) {
     } else {
       return `
         G53 G0 Z${settings.zSafe}
-        ${createManualToolFallback(settings, `PLUGIN_RAPIDCHANGEATC:MANUAL_LOAD_PROBE_${PROBE_TOOL_NUMBER}`)}
+        ${createManualToolFallback(settings, swapFrom
+          ? swapCode(swapFrom, toolNumber)
+          : `PLUGIN_RAPIDCHANGEATC:MANUAL_LOAD_PROBE_${PROBE_TOOL_NUMBER}`)}
         M61 Q${PROBE_TOOL_NUMBER}
         ${tlsRoutine}
       `.trim();
@@ -815,7 +843,9 @@ function buildLoadTool(settings, toolNumber, targetPos, tlsRoutine) {
   } else {
     return `
       G53 G0 Z${settings.zSafe}
-      ${createManualToolFallback(settings, `PLUGIN_RAPIDCHANGEATC:MANUAL_LOAD_TOOL_${idOf(toolNumber)}`)}
+      ${createManualToolFallback(settings, swapFrom
+        ? swapCode(swapFrom, toolNumber)
+        : `PLUGIN_RAPIDCHANGEATC:MANUAL_LOAD_TOOL_${idOf(toolNumber)}`)}
       M61 Q${idOf(toolNumber)}
       ${tlsRoutine}
     `.trim();
@@ -862,8 +892,15 @@ function buildToolChangeProgram(settings, currentTool, toolNumber, toolOffsets =
   // The outgoing and incoming tools can live in different magazines, each with
   // its own engagement height, zones and model — so each half of the change is
   // built against the magazine that owns its slot.
-  const unloadSection = buildUnloadTool(settingsForSlot(settings, currentTool), currentTool, sourcePos);
-  const loadSection = buildLoadTool(settingsForSlot(settings, toolNumber), toolNumber, targetPos, tlsRoutine);
+  const fromSettings = settingsForSlot(settings, currentTool);
+  const toSettings = settingsForSlot(settings, toolNumber);
+  // Two hand tools: one "swap" prompt for both. Only a host that says it can
+  // show it gets the code; an older one could not resolve it and the M0 would
+  // hold with no prompt, so it keeps the two prompts.
+  const swap = options.swapPrompt === true && currentTool !== toolNumber
+    && isHandTool(fromSettings, currentTool, true) && isHandTool(toSettings, toolNumber, false);
+  const unloadSection = buildUnloadTool(fromSettings, currentTool, sourcePos, swap);
+  const loadSection = buildLoadTool(toSettings, toolNumber, targetPos, tlsRoutine, swap ? currentTool : 0);
 
   const preToolChangeCmd = settings.preToolChangeGcode?.trim() || '';
   const postToolChangeCmd = settings.postToolChangeGcode?.trim() || '';
@@ -1094,6 +1131,7 @@ function handleM6Command(commands, context, settings) {
     keepZero: zeroKeepPlan(context, currentTool).keep,
     currentOffsets: getToolOffsets(currentTool, context.tools),
     overrideControl: context.controller?.overrideControl,
+    swapPrompt: context.host?.manualSwapPrompt === true,
     returnTo: mpos && typeof mpos.x === 'number' && typeof mpos.y === 'number' ? { x: mpos.x, y: mpos.y } : null,
   });
   const showMacroCommand = settings.showMacroCommand ?? false;

@@ -41,6 +41,20 @@
       "message": "Failed to load {toolNumber}. Please manually install the bit, then click <em>\"Continue\"</em> to proceed or <em>\"Abort\"</em> to cancel.",
       "continueLabel": "Continue"
     },
+    "MANUAL_LOAD_PROBE": {
+      "title": "Load Probe",
+      "heading": "Load the probe into the spindle",
+      "message": "Please install the probe tool securely, then click <em>\"Continue\"</em> to proceed or <em>\"Abort\"</em> to cancel.",
+      "continueLabel": "Continue",
+      "continueTask": "Install the probe securely, then continue."
+    },
+    "MANUAL_UNLOAD_PROBE": {
+      "title": "Unload Probe",
+      "heading": "Remove the probe from the spindle",
+      "message": "Please remove the probe tool, then click <em>\"Continue\"</em> to proceed or <em>\"Abort\"</em> to cancel.",
+      "continueLabel": "Continue",
+      "continueTask": "Remove the probe, then continue."
+    },
     "MANUAL_UNLOAD_TOOL": {
       "title": "Manual Unload",
       "heading": "Remove this tool from the spindle",
@@ -54,6 +68,33 @@
       "message": "Please install {toolNumber} securely, then click <em>\"Continue\"</em> to proceed or <em>\"Abort\"</em> to cancel.",
       "continueLabel": "Continue",
       "continueTask": "Install {toolNumber} securely, then continue."
+    },
+    "MANUAL_SWAP_TOOL": {
+      "title": "Tool Change",
+      "heading": "Swap the bit",
+      "message": "Remove {fromToolNumber} and install {toolNumber} securely, then click <em>\"Continue\"</em> to proceed or <em>\"Abort\"</em> to cancel.",
+      "continueLabel": "Continue",
+      "continueTask": "Remove {fromToolNumber}, install {toolNumber}, then continue."
+    },
+    "MANUAL_SWAP_FROM_PROBE": {
+      "title": "Tool Change",
+      "heading": "Swap the probe for the bit",
+      "message": "Remove the probe and install {toolNumber} securely, then click <em>\"Continue\"</em> to proceed or <em>\"Abort\"</em> to cancel.",
+      "continueLabel": "Continue",
+      "continueTask": "Remove the probe, install {toolNumber}, then continue."
+    },
+    "MANUAL_SWAP_TO_PROBE": {
+      "title": "Tool Change",
+      "heading": "Swap the bit for the probe",
+      "message": "Remove {fromToolNumber} and install the probe securely, then click <em>\"Continue\"</em> to proceed or <em>\"Abort\"</em> to cancel.",
+      "continueLabel": "Continue",
+      "continueTask": "Remove {fromToolNumber}, install the probe, then continue."
+    },
+    "ABORTED_$31_ABOVE_LOAD_RPM": {
+      "title": "Tool change cancelled",
+      "heading": "The tool was not changed",
+      "message": "You cancelled the tool change because the spindle's lowest speed ($31) is above the speed the magazine loads and unloads at. Lower $31 on the controller, then run the job again. Press <em>\"Abort\"</em> to stop the job: going on would cut with the wrong tool.",
+      "continueLabel": ""
     }
   }
 }
